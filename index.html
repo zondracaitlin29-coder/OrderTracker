@@ -154,6 +154,8 @@ input:focus,select:focus,textarea:focus{outline:3px solid #16875B55;border-color
 .add.inline{position:static;margin:26px auto 6px;width:76px;height:76px;box-shadow:0 4px 12px #0e6b4640}
 .add .ic{width:34px;height:34px;stroke-width:2.6;margin:0;vertical-align:baseline}
 .addl{text-align:center;font-weight:800;color:var(--gd);font-size:17px}
+.draftn{background:#FFE6CF;border-radius:14px;padding:10px 14px;margin:6px 0 4px;font-size:16px;color:#4a443b}
+.draftn .lk{padding:4px 0 4px 6px;min-height:0}
 #toast{position:fixed;left:50%;bottom:calc(92px + env(safe-area-inset-bottom));transform:translateX(-50%);width:calc(100% - 32px);max-width:488px;background:var(--ink);color:#fff;border-radius:16px;padding:10px 10px 10px 18px;display:none;align-items:center;justify-content:space-between;gap:10px;font-size:18px;font-weight:700;z-index:30}
 #toast.on{display:flex}
 #toast button{color:#9be3c0;font-weight:800;font-size:18px;padding:10px 14px;text-decoration:underline}
@@ -171,14 +173,14 @@ var LOGO='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect wi
 try{if('serviceWorker' in navigator&&location.protocol.indexOf('http')===0)navigator.serviceWorker.register('sw.js').catch(function(){})}catch(e){}
 
 // ---------- data ----------
-var K={o:'ot_orders',b:'ot_biz',h:'ot_help',s:'ot_set'};
+var K={o:'ot_orders',b:'ot_biz',h:'ot_help',s:'ot_set',d:'ot_draft'};
 var M=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 function load(k,d){try{return JSON.parse(localStorage.getItem(k))||d}catch(e){return d}}
 var orders=load(K.o,[]);if(!Array.isArray(orders))orders=[];
 (function(){var m=0,ch=false;orders.forEach(function(o){if(o.no>m)m=o.no});orders.forEach(function(o){if(!o.no){o.no=++m;ch=true}});if(ch)try{localStorage.setItem(K.o,JSON.stringify(orders))}catch(e){}})();
 var set=load(K.s,{});
 var biz='';try{biz=localStorage.getItem(K.b)||''}catch(e){}
-var logQ='',wTrade='',itemList=[],chipList=[],custList=[],tab='todo',editId=null,pay='none',deferred=null,snap=null,tt;
+var logQ='',opening=false,wTrade='',itemList=[],chipList=[],custList=[],tab='todo',editId=null,pay='none',deferred=null,snap=null,tt;
 var $=function(s){return document.querySelector(s)};
 function put(k,v){try{localStorage.setItem(k,v)}catch(e){}}
 function save(){try{localStorage.setItem(K.o,JSON.stringify(orders))}catch(e){alert('Could not save. Your phone storage may be full.')}}
@@ -262,7 +264,7 @@ function render(){
     else{
       var list=orders.filter(function(o){return o.status===tab});
     list=tab==='todo'?list.slice():list.slice().reverse();
-    if(!list.length)h+='<div class="empty" style="margin-top:6px;padding:28px 18px"><p>'+(tab==='todo'?'Nothing to do right now':tab==='ready'?'Nothing waiting for collection':'No finished orders yet')+'</p></div>';
+    if(!list.length)h+=(tab==='todo'&&cnt.ready===0?'<div class="empty" style="margin-top:6px;padding:30px 18px">'+ico('ready')+'<h2>All caught up</h2><p>Every order is sorted. Enjoy the quiet.</p></div>':'<div class="empty" style="margin-top:6px;padding:28px 18px"><p>'+(tab==='todo'?'Nothing to make right now':tab==='ready'?'Nothing waiting for collection':'No finished orders yet')+'</p></div>');
     else h+=list.map(card).join('');
     }
     h+='<button class="add" onclick="OT.form()" aria-label="Add order">'+ico('plus')+'</button>';
@@ -337,24 +339,25 @@ var OT=window.OT={
   },
   install:function(){if(!deferred)return;deferred.prompt();deferred.userChoice.then(function(){deferred=null;close()})},
   form:function(id,pre){
-    var pf=pre||{};editId=id||null;var o=id?get(id):null;
+    var pf=pre||{};editId=id||null;var o=id?get(id):null;var dr=(!o&&!pre)?load(K.d,null):null;
     var price=o?+o.price||0:0,paid=o?+o.paid||0:0;
-    pay=!o?'none':(price>0&&paid>=price?'full':paid>0?'dep':'none');
+    pay=!o?(dr&&dr.pay?dr.pay:'none'):(price>0&&paid>=price?'full':paid>0?'dep':'none');
     var names={};orders.forEach(function(x){names[x.name]=1});
     var dl=Object.keys(names).map(function(n){return '<option value="'+esc(n)+'">'}).join('');
-    var more=o&&(o.due||o.notes||o.status!=='todo');
-    var h='<div class="sh"><h2>'+(o?'Edit order':'New order')+'</h2><button class="x" onclick="OT.close()">Cancel</button></div>'+
-    '<label for="fn">Customer name</label><input id="fn" list="cl" autocomplete="off" value="'+esc(o?o.name:pf.name)+'" onchange="OT.fill()"><datalist id="cl">'+dl+'</datalist>'+
-    '<label for="fp">Phone number</label><input id="fp" type="tel" inputmode="tel" placeholder="082 123 4567" value="'+esc(o?o.phone:pf.phone)+'">'+
-    '<label for="fi">What did they order?</label><input id="fi" value="'+esc(o&&o.item)+'" oninput="OT.chips()"><div id="chips"></div>'+
-    '<label for="fpr">Price (R)</label><input id="fpr" type="number" inputmode="decimal" min="0" step="any" value="'+(o&&price?price:'')+'" oninput="OT.calc()">'+
+    var more=(o&&(o.due||o.notes||o.status!=='todo'))||(dr&&(dr.due||dr.note));
+    var h='<div class="sh"><h2>'+(o?'Edit order':'New order')+'</h2><button class="x" onclick="OT.close()">Cancel</button></div>'+(dr?'<div class="draftn">Picked up where you left off. <button type="button" class="lk" onclick="OT.clearDraft()">Start over</button></div>':'')+
+    '<label for="fn">Customer name</label><input id="fn" list="cl" autocomplete="off" value="'+esc(o?o.name:(dr?dr.n:pf.name))+'" onchange="OT.fill()"><datalist id="cl">'+dl+'</datalist>'+
+    '<label for="fp">Phone number</label><input id="fp" type="tel" inputmode="tel" placeholder="082 123 4567" value="'+esc(o?o.phone:(dr?dr.p:pf.phone))+'">'+
+    '<label for="fi">What did they order?</label><input id="fi" value="'+esc(o?o.item:(dr?dr.i:''))+'" oninput="OT.chips()"><div id="chips"></div>'+
+    '<label for="fpr">Price (R)</label><input id="fpr" type="number" inputmode="decimal" min="0" step="any" value="'+(o?(price||''):(dr?dr.pr:''))+'" oninput="OT.calc()">'+
     '<label>How much did they pay?</label><div class="seg"><button type="button" data-p="none" onclick="OT.pay(\'none\')">Not paid</button><button type="button" data-p="dep" onclick="OT.pay(\'dep\')">Deposit</button><button type="button" data-p="full" onclick="OT.pay(\'full\')">Paid in full</button></div>'+
-    '<div id="pdw" style="display:none"><label for="fpd">Amount paid (R)</label><input id="fpd" type="number" inputmode="decimal" min="0" step="any" value="'+(pay==='dep'?paid:'')+'" oninput="OT.calc()"></div>'+
+    '<div id="pdw" style="display:none"><label for="fpd">Amount paid (R)</label><input id="fpd" type="number" inputmode="decimal" min="0" step="any" value="'+(pay==='dep'?(o?paid:(dr?dr.pd:'')):'')+'" oninput="OT.calc()"></div>'+
     '<div class="owes" id="ow"></div>'+
     '<button type="button" class="more" onclick="OT.more()" id="mb">'+(more?'\u2212 Less':'+ More (optional)')+'</button>'+
-    '<div id="mo" style="display:'+(more?'block':'none')+'"><label for="fdue">Due date</label><input id="fdue" type="date" value="'+esc(o&&o.due)+'"><label for="fnote">Notes</label><textarea id="fnote" rows="2">'+esc(o&&o.notes)+'</textarea><label for="fst">Status</label><select id="fst"><option value="todo">To Do</option><option value="ready">Ready</option><option value="done">Done</option><option value="cancelled">Cancelled</option></select></div>'+
+    '<div id="mo" style="display:'+(more?'block':'none')+'"><label for="fdue">Due date</label><input id="fdue" type="date" value="'+esc(o?o.due:(dr?dr.due:''))+'"><label for="fnote">Notes</label><textarea id="fnote" rows="2">'+esc(o?o.notes:(dr?dr.note:''))+'</textarea><label for="fst">Status</label><select id="fst"><option value="todo">To Do</option><option value="ready">Ready</option><option value="done">Done</option><option value="cancelled">Cancelled</option></select></div>'+
     '<div class="err" id="er"></div><button class="save" onclick="OT.save()">Save Order</button>'+(o?'<button type="button" class="lk del" style="margin-top:12px" onclick="OT.del(\''+o.id+'\')">Delete this record</button>':'');
-    open(h);if(o)$('#fst').value=(o.status==='done'&&o.out==='cancelled')?'cancelled':o.status;OT.pay(pay);OT.chips();
+    open(h);if(o)$('#fst').value=(o.status==='done'&&o.out==='cancelled')?'cancelled':o.status;opening=true;OT.pay(pay);OT.chips();opening=false;
+    $('#sheet').oninput=o?null:OT.draft;
     if(!o)setTimeout(function(){$('#fn').focus()},60);
   },
   more:function(){var m=$('#mo'),s=m.style.display==='none';m.style.display=s?'block':'none';$('#mb').textContent=s?'\u2212 Less':'+ More (optional)'},
@@ -364,7 +367,7 @@ var OT=window.OT={
   },
   pay:function(p){
     pay=p;document.querySelectorAll('.seg button').forEach(function(b){b.classList.toggle('on',b.dataset.p===p)});
-    $('#pdw').style.display=p==='dep'?'block':'none';OT.calc();
+    $('#pdw').style.display=p==='dep'?'block':'none';OT.calc();OT.draft();
   },
   calc:function(){
     var price=+$('#fpr').value||0,paid=pay==='full'?price:pay==='dep'?Math.min(Math.max(+$('#fpd').value||0,0),price):0;
@@ -381,14 +384,14 @@ var OT=window.OT={
     var o=editId?get(editId):null;
     if(o){for(var k in d)o[k]=d[k]}
     else{d.id=Date.now().toString(36)+Math.random().toString(36).slice(2,6);d.ordered=today();d.no=nextNo();orders.push(d)}
-    tab=d.status;save();close();render();window.scrollTo(0,0);buzz();toast('Order saved');
+    if(!editId){try{localStorage.removeItem(K.d)}catch(e){}}tab=d.status;save();close();render();window.scrollTo(0,0);buzz();toast('Order saved');
   },
   paid:function(id){act(id,'Marked as paid',function(o){o.paid=+o.price||0})},
   st:function(id,s){tab=s;act(id,'Moved to Ready',function(o){o.status=s})},
   collect:function(id){
     var o=get(id);if(!o)return;
     if(owes(o)>0&&!confirm(o.name+' still owes '+R(owes(o))+'. Mark as collected anyway?'))return;
-    tab='done';act(id,'Moved to Done',function(o){o.status='done';o.out='collected';o.doneAt=today()});
+    tab='done';var rest=orders.filter(function(x){return x.id!==id&&x.status!=='done'}).length;act(id,rest?'Moved to Done':'All caught up. Enjoy the quiet.',function(o){o.status='done';o.out='collected';o.doneAt=today()});
   },
   del:function(id){var o=get(id);if(o&&confirm('Delete this record for '+o.name+'? This cannot be undone.')){orders=orders.filter(function(x){return x.id!==id});save();close();render()}},
   wa:function(id){
@@ -411,6 +414,13 @@ var OT=window.OT={
     else h+='<div class="cl">'+custList.map(function(c,i){return '<div><b style="font-size:20px">'+esc(c.name)+'</b><br><span class="meta" style="margin:0">'+c.n+' order'+(c.n===1?'':'s')+' \u2022 '+R(c.tot)+' in total</span>'+(c.owed>0?'<br><b style="color:var(--red)">Owes '+R(c.owed)+'</b>':'')+'<div class="cb"><button onclick="OT.hi('+i+')">WhatsApp</button><button onclick="OT.newFor('+i+')">New order</button></div></div>'}).join('')+'</div>';
     open(h);
   },
+  draft:function(){
+    if(opening||editId||!$('#fn'))return;
+    var d={n:$('#fn').value,p:$('#fp').value,i:$('#fi').value,pr:$('#fpr').value,pay:pay,pd:($('#fpd')||{}).value||'',due:($('#fdue')||{}).value||'',note:($('#fnote')||{}).value||''};
+    if(!d.n.trim()&&!d.p.trim()&&!d.i.trim()&&!d.pr){try{localStorage.removeItem(K.d)}catch(e){}}
+    else put(K.d,JSON.stringify(d));
+  },
+  clearDraft:function(){try{localStorage.removeItem(K.d)}catch(e){}OT.form()},
   q:function(v){logQ=v;var l=$('#loglist');if(l)l.innerHTML=logRows()},
   trade:function(b){wTrade=b.dataset.t;document.querySelectorAll('.who button').forEach(function(x){x.classList.toggle('on',x===b)})},
   cancel:function(id){
@@ -442,7 +452,7 @@ var OT=window.OT={
     chipList=cat.filter(function(x){return !q||x.n.toLowerCase().indexOf(q)>-1}).slice(0,6);
     c.innerHTML=chipList.length?'<div class="chips">'+chipList.map(function(it,i){return '<button type="button" onclick="OT.pick('+i+')"><b>'+esc(it.n)+'</b> '+R(it.p)+'</button>'}).join('')+'</div>':'';
   },
-  pick:function(i){var it=chipList[i];if(!it)return;$('#fi').value=it.n;$('#fpr').value=it.p;OT.calc();OT.chips()},
+  pick:function(i){var it=chipList[i];if(!it)return;$('#fi').value=it.n;$('#fpr').value=it.p;OT.calc();OT.chips();OT.draft()},
   items:function(){
     itemList=catalog();
     var h='<div class="sh"><h2>My items</h2><button class="x" onclick="OT.close()">Close</button></div><div class="p">Noticed automatically from your orders. Remove any you don\u2019t want to see.</div><div class="cl">'+(itemList.length?itemList.map(function(it,i){return '<div class="ir"><span><b>'+esc(it.n)+'</b><br><span class="meta" style="margin:0">'+R(it.p)+(it.c?' \u2022 ordered '+it.c+(it.c===1?' time':' times'):' \u2022 added by you')+'</span></span><button class="lk del" onclick="OT.rmItem('+i+')">Remove</button></div>'}).join(''):'<div class="p" style="padding:14px 0">Nothing yet. Items appear here after your first order.</div>')+'</div>'+
